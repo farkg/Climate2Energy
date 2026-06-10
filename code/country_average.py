@@ -1,5 +1,7 @@
 import salem
 import xarray as xr
+#added
+import geopandas as gpd
 
 
 def get_country_list():
@@ -61,6 +63,35 @@ def cut_out_countries(ds):
         ds_list.append(ds_country)
     return xr.concat(ds_list, dim="country")
 
+def cut_out_regions(ds, nuts_level=3):
+    """
+    Split global input dataset per region.
+    :param ds: dataset with new dimension region
+    :return:
+        
+    file locations: 
+        "../inputs/nuts/NUTS_RG_10M_2024_4326.gpkg"
+        "../inputs/nuts/NUTS_RG_10M_2016_4326.gpkg"
+    """
+    nuts = gpd.read_file(r"C:\_ETH\MSc\Masterthesis\data\NUTS_RG_10M_2024_4326.gpkg")
+    nuts16 = gpd.read_file(r"C:\_ETH\MSc\Masterthesis\data\NUTS_RG_10M_2016_4326.gpkg")
+    nutsUK = nuts16[nuts16["CNTR_CODE"]=="UK"]
+    nuts = gpd.pd.concat([nuts, nutsUK])
+    nuts_level_gdf = nuts[nuts["LEVL_CODE"] == nuts_level]
+    
+    ds_list = []
+    for _, row in nuts_level_gdf.iterrows():
+        region = row["NUTS_ID"]
+        ds_region = ds.salem.roi(geometry=row.geometry,all_touched=True)
+        # skip empty regions
+        if ds_region.to_array().isnull().all():
+            continue
+        ds_region = ds_region.expand_dims(
+        {"region": [region]}
+    )
+        ds_list.append(ds_region)
+    return xr.concat(ds_list, dim="region")
+
 
 def cut_out_countries_offshore(ds):
     """
@@ -82,14 +113,37 @@ def cut_out_countries_offshore(ds):
         ds_list.append(ds_country)
     return xr.concat(ds_list, dim="country")
 
+def cut_out_regions_offshore(ds): #only region naming adjusted
+    """
+    Split datasset per country via Exclusive Economic Zones.
+
+    This function is similar to
+        cut_out_countries(ds)
+    but has subtle differences in how the shapefile is treated.
+
+    :param ds:
+    :return:
+    """
+    shdf = read_EEZ_shapefile()
+    ds_list = []
+    for country in shdf.index:
+        shdf_tmp = shdf.loc[country]
+        ds_region = ds.salem.roi(geometry=shdf_tmp.geometry, all_touched=True)
+        ds_region = ds_region.expand_dims(
+        {"region": [country + "_offshore"]}
+    )
+        ds_list.append(ds_region)
+    return xr.concat(ds_list, dim="region")
 
 def read_EEZ_shapefile():
     """
     Opens shapefile of Exclusive Economic Zones and prepares them for country
     subsetting.
     :return:
+        
+    old file was: "../inputs/EEZ/eez_v11.shp"
     """
-    shdf = salem.read_shapefile("../inputs/EEZ/eez_v11.shp").set_index(
+    shdf = salem.read_shapefile("../inputs/EEZ/eez_v12.shp").set_index(
         "TERRITORY1"
     )  # sortby country name
     shdf = shdf[shdf.GEONAME.str.contains("Exclusive")]
@@ -132,6 +186,33 @@ def country_means(ds, method="median_and_better", onshore=True):
         )  # only average overlocations that at least as good as the median on average
     return ds
 
+def region_means(ds, method="median_and_better", onshore=True, nuts_level=3):
+    """
+    Aggregate over a region (default NUTS 3)
+
+    Method "all" takes an unweighted mean over all boxes within a region
+
+    Method "median_and_better" (the default) takes an unweighted mean over all boxes in a region
+    with average capacity factors that are at least as high as the median over the region.
+
+    :param ds:
+    :return:
+    """
+    ds = ds.transpose(..., "lat", "lon")  # salem needs [lat, lon] as last coordinates
+    if onshore:
+        ds = cut_out_regions(ds, nuts_level)
+    else:
+        ds = cut_out_regions_offshore(ds)
+    if method == "all":
+        ds = ds.mean(dim=["lat", "lon"], skipna=True)
+    elif method == "median_and_better":
+        ref = ds.mean(dim="time", skipna=True).median(
+            dim=["lat", "lon"], skipna=True
+        )  # median per region
+        ds = ds.where(ds.mean(dim=["time"], skipna=True) >= ref).mean(
+            dim=["lat", "lon"], skipna=True
+        )  # only average overlocations that at least as good as the median on average
+    return ds
 
 def store_as_pandas_dataframe(da, name):
     """

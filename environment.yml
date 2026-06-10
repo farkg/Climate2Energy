@@ -28,5 +28,5 @@ dependencies:
   - pvlib-python >= 0.6.3
  
   - pip
-  - pip:
-    - git+https://github.com/renewables-ninja/gsee
+#  - pip: # NOTE: gsee must be installed with --no-deps due to incompatibility with frozen stack
+ #   - git+https://github.com/renewables-ninja/gsee

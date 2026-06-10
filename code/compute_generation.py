@@ -72,8 +72,8 @@ class Generation:
 
         # Step 3: subset countries
         ts = time.time()
-        ds_CF_wind_countries = country_means(ds_CF_wind)
-        ds_CF_wind_countries_offshore = country_means(ds_CF_wind, onshore=False)
+        ds_CF_wind_countries = region_means(ds_CF_wind)#country_means(ds_CF_wind)
+        ds_CF_wind_countries_offshore = region_means(ds_CF_wind, onshore=False)#country_means(ds_CF_wind, onshore=False)
         print(
             f"Country subsetting finished. Took {int((time.time() - ts) / 60)} minutes. "
         )
@@ -139,7 +139,7 @@ class Generation:
         print("Capacity factors computed. Next: country subsets and saving data")
 
         # Step 3: subset countries
-        ds_CF_PV_countries = country_means(ds_CF_PV)
+        ds_CF_PV_countries = region_means(ds_CF_PV)#country_means(ds_CF_PV)
         print(f"Country subsetting finished.")
 
         # Step4: Save capacity factor csv files
